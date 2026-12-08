@@ -1,0 +1,15 @@
+# Entorno virtual y caché de Python
+.venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# Variables de entorno locales
+.env
+
+# Base de datos local y archivos temporales de ejecución
+data/*.db
+data/*.db-*
+data/*.pid
+data/*.log
