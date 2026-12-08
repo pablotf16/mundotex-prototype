@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Respaldo y Contingencia — MundoTex{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title">Respaldo y Exportación</h1>
+</div>
+
+<section class="card">
+  <h2 class="card-title">Inventario actual</h2>
+  <p class="muted">Descarga una copia del inventario actual compatible con Excel en español (UTF-8 BOM, separador punto y coma, decimales con coma).</p>
+  <div class="actions-row">
+    <a class="btn btn-primary" href="/api/exportar/inventario?formato=csv">Exportar Inventario (CSV)</a>
+    <a class="btn" href="/api/exportar/inventario?formato=xlsx">Exportar Inventario (.xlsx)</a>
+  </div>
+</section>
+
+<section class="card">
+  <h2 class="card-title">Historial de ventas</h2>
+  <p class="muted">Incluye ventas activas y anuladas con su columna de estado.</p>
+  <div class="form-grid two-col" style="margin-bottom:12px;">
+    <div class="field">
+      <label for="exp-desde">Desde (opcional)</label>
+      <input type="date" id="exp-desde" class="input" value="{{ fecha_hoy }}">
+    </div>
+    <div class="field">
+      <label for="exp-hasta">Hasta (opcional)</label>
+      <input type="date" id="exp-hasta" class="input" value="{{ fecha_hoy }}">
+    </div>
+  </div>
+  <div class="actions-row">
+    <button type="button" class="btn btn-primary" id="btn-exp-ventas-csv">Exportar Ventas (CSV)</button>
+    <button type="button" class="btn" id="btn-exp-ventas-xlsx">Exportar Ventas (.xlsx)</button>
+    <a class="btn" href="/api/exportar/ventas?formato=csv">Exportar todas las fechas (CSV)</a>
+  </div>
+</section>
+
+<section class="card">
+  <h2 class="card-title">Respaldo completo de base de datos (.db)</h2>
+  <p class="muted">Descarga una copia íntegra y consistente de la base de datos SQLite del sistema.</p>
+  <div class="actions-row">
+    <a class="btn btn-primary" href="/api/respaldo/db">Descargar Respaldo SQLite (.db)</a>
+  </div>
+</section>
+
+<section class="card">
+  <h2 class="card-title">Auditoría: Movimientos y Órdenes</h2>
+  <p class="muted">Respaldo completo de trazabilidad de stock y órdenes de reposición.</p>
+  <div class="actions-row">
+    <a class="btn" href="/api/exportar/movimientos?formato=csv">Movimientos de stock (CSV)</a>
+    <a class="btn" href="/api/exportar/movimientos?formato=xlsx">Movimientos de stock (.xlsx)</a>
+    <a class="btn" href="/api/exportar/ordenes?formato=csv">Órdenes de reposición (CSV)</a>
+    <a class="btn" href="/api/exportar/ordenes?formato=xlsx">Órdenes de reposición (.xlsx)</a>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  function downloadVentas(formato) {
+    const desde = document.getElementById("exp-desde").value;
+    const hasta = document.getElementById("exp-hasta").value;
+    const params = new URLSearchParams({ formato });
+    if (desde) params.set("desde", desde);
+    if (hasta) params.set("hasta", hasta);
+    window.location.href = `/api/exportar/ventas?${params.toString()}`;
+  }
+
+  document.getElementById("btn-exp-ventas-csv").addEventListener("click", () => downloadVentas("csv"));
+  document.getElementById("btn-exp-ventas-xlsx").addEventListener("click", () => downloadVentas("xlsx"));
+})();
+</script>
+{% endblock %}

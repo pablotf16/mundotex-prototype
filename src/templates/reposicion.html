@@ -1,0 +1,285 @@
+{% extends "base.html" %}
+{% block title %}Reposición a Santiago — MundoTex{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title">Reposición Bodega Santiago</h1>
+</div>
+
+<section class="card" id="sec-sugeridos">
+  <h2 class="card-title">Productos por reponer (bajo umbral y sin orden activa)</h2>
+  {% if sugeridos %}
+  {% if current_user.rol in ('vendedor', 'admin') %}
+  <form id="form-crear-orden">
+    <div class="product-list" style="margin-bottom:12px;">
+      {% for p in sugeridos %}
+      <div class="product-card">
+        <div class="product-head">
+          <label style="display:flex; align-items:center; gap:8px; font-weight:800; cursor:pointer; min-height:44px;">
+            <input type="checkbox" class="chk-sugerido" value="{{ p.id }}" checked style="width:22px; height:22px;">
+            <span>{{ p.nombre }}</span>
+          </label>
+          <span class="badge {{ p.estado }}">{{ p.icono }} {{ p.etiqueta }} ({{ p.pct_fmt }})</span>
+        </div>
+        <div class="muted">Stock: {{ p.stock_fmt }} / Máx: {{ p.capacidad_fmt }}</div>
+        <div class="field">
+          <label for="pedir-{{ p.id }}">Cantidad a pedir ({{ p.unidad }})</label>
+          <input type="text" inputmode="decimal" id="pedir-{{ p.id }}" class="input inp-pedir"
+                 data-id="{{ p.id }}" value="{{ p.cantidad_sugerida_num }}">
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="field" style="margin-bottom:12px;">
+      <label for="orden-nota">Nota para Bodega Santiago (opcional)</label>
+      <input type="text" id="orden-nota" class="input" placeholder="Ej. Urgente para fin de semana">
+    </div>
+    <button type="submit" class="btn btn-primary" id="btn-generar-orden" style="width:100%;">
+      Generar Orden de Reposición
+    </button>
+  </form>
+  {% else %}
+  <div class="product-list">
+    {% for p in sugeridos %}
+    <div class="product-card">
+      <div class="product-head">
+        <strong>{{ p.nombre }}</strong>
+        <span class="badge {{ p.estado }}">{{ p.icono }} {{ p.etiqueta }} ({{ p.pct_fmt }})</span>
+      </div>
+      <div class="muted">Stock: {{ p.stock_fmt }} / Máx: {{ p.capacidad_fmt }} · Sugerido: {{ p.cantidad_sugerida_fmt }}</div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% else %}
+  <p class="muted">No hay productos pendientes de pedir reposición en este momento.</p>
+  {% endif %}
+
+  {% if en_curso %}
+  <div style="margin-top:14px;">
+    <strong>Con reposición en curso (bloqueados para nueva orden):</strong>
+    <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:6px;">
+      {% for p in en_curso %}
+      <span class="badge info">{{ p.nombre }} — Reposición en curso</span>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="page-header" style="margin-bottom:10px;">
+    <h2 class="card-title" style="margin:0;">Órdenes de Reposición</h2>
+    <div class="cat-pills" role="group" aria-label="Filtrar órdenes por estado">
+      <button type="button" class="btn btn-pill active" data-estado="Todas">Todas</button>
+      {% for est in estados_orden %}
+      <button type="button" class="btn btn-pill" data-estado="{{ est }}">{{ est }}</button>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div id="ordenes-list">
+    {% if ordenes %}
+    {% for o in ordenes %}
+    <article class="product-card order-card" data-estado="{{ o.estado }}" style="margin-bottom:10px;">
+      <div class="product-head">
+        <div>
+          <h3 class="product-name">Orden #{{ o.id }}</h3>
+          <div class="muted">Creada: {{ o.creado_fmt }}</div>
+        </div>
+        <span class="badge {% if o.estado == 'Recibido' %}verde{% elif o.estado == 'En tránsito' %}amarillo{% elif o.estado == 'Pendiente' %}info{% else %}neutral{% endif %}">
+          {{ o.estado }}
+        </span>
+      </div>
+
+      {% if o.estado == 'En tránsito' %}
+      <div class="muted">
+        Despachada: {{ o.despachado_fmt }} · Llegada estimada: {{ o.fecha_estimada_fmt }}
+        (<strong>{{ o.llega_texto }}</strong>)
+      </div>
+      {% elif o.estado == 'Recibido' %}
+      <div class="muted">Recibida en Viña del Mar: {{ o.recibido_fmt }}</div>
+      {% elif o.estado == 'Cancelada' %}
+      <div class="muted">Cancelada: {{ o.cancelado_fmt }}</div>
+      {% endif %}
+
+      <ul style="margin:6px 0; padding-left:20px;">
+        {% for it in o['items'] %}
+        <li>
+          <strong>{{ it.producto_nombre }}</strong>: pedido {{ it.cantidad_pedida_fmt }}
+          {% if o.estado == 'Recibido' %}
+          — recibido <strong>{{ it.cantidad_recibida_fmt }}</strong>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+
+      {% if o.estado == 'Pendiente' %}
+      <div class="actions-row">
+        {% if current_user.rol in ('bodega', 'admin') %}
+        <button type="button" class="btn btn-primary btn-despachar" data-id="{{ o.id }}">
+          Despachar desde Santiago
+        </button>
+        {% endif %}
+        {% if current_user.rol in ('vendedor', 'admin') %}
+        <button type="button" class="btn btn-danger btn-cancelar-orden" data-id="{{ o.id }}">
+          Cancelar orden
+        </button>
+        {% endif %}
+      </div>
+      {% elif o.estado == 'En tránsito' and current_user.rol in ('vendedor', 'admin') %}
+      <div class="card" style="background:#f9fafb; margin:6px 0 0;">
+        <strong>Recepción en Tienda Viña del Mar</strong>
+        <div class="form-grid" style="margin-top:8px;">
+          {% for it in o['items'] %}
+          <div class="field">
+            <label for="rec-{{ o.id }}-{{ it.producto_id }}">
+              Cantidad recibida: {{ it.producto_nombre }} ({{ it.unidad }})
+            </label>
+            <input type="text" inputmode="decimal"
+                   id="rec-{{ o.id }}-{{ it.producto_id }}"
+                   class="input inp-rec-{{ o.id }}"
+                   data-pid="{{ it.producto_id }}"
+                   value="{{ it.cantidad_pedida_num }}">
+          </div>
+          {% endfor %}
+        </div>
+        <div style="margin-top:10px;">
+          <button type="button" class="btn btn-success btn-recibir" data-id="{{ o.id }}">
+            Confirmar recepción y sumar stock
+          </button>
+        </div>
+      </div>
+      {% endif %}
+    </article>
+    {% endfor %}
+    {% else %}
+    <p class="muted">Aún no se han creado órdenes de reposición.</p>
+    {% endif %}
+  </div>
+</section>
+
+<dialog id="dlg-despachar">
+  <form id="form-despachar">
+    <h2 class="card-title">Despachar orden desde Santiago</h2>
+    <div class="field">
+      <label for="desp-fecha">Fecha estimada de llegada (por defecto +{{ plazo_dias }} días)</label>
+      <input type="date" id="desp-fecha" class="input">
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="btn-cerrar-desp">Cancelar</button>
+      <button type="submit" class="btn btn-primary" id="btn-confirmar-desp">Confirmar despacho</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  // Filtro de estado
+  document.querySelectorAll('[data-estado]').forEach(btn => {
+    if (!btn.classList.contains("btn-pill")) return;
+    btn.addEventListener("click", () => {
+      document.querySelectorAll('.btn-pill[data-estado]').forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      const target = btn.dataset.estado;
+      document.querySelectorAll(".order-card").forEach(card => {
+        card.classList.toggle("hidden", target !== "Todas" && card.dataset.estado !== target);
+      });
+    });
+  });
+
+  // Crear orden
+  const formCrear = document.getElementById("form-crear-orden");
+  if (formCrear) {
+    formCrear.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("btn-generar-orden");
+      const items = [];
+      document.querySelectorAll(".chk-sugerido:checked").forEach(chk => {
+        const pid = Number(chk.value);
+        const cant = document.getElementById(`pedir-${pid}`).value;
+        items.push({ producto_id: pid, cantidad: cant });
+      });
+      if (!items.length) {
+        window.MundoTex.showAlert("Selecciona al menos un producto para generar la orden.", "error");
+        return;
+      }
+      try {
+        await window.MundoTex.apiFetch("/api/ordenes", {
+          method: "POST",
+          body: JSON.stringify({ items, nota: document.getElementById("orden-nota").value }),
+        }, btn);
+        window.location.reload();
+      } catch (err) {
+        window.MundoTex.showAlert(err.message, "error");
+      }
+    });
+  }
+
+  // Despachar
+  let ordenADespachar = null;
+  const dlgDesp = document.getElementById("dlg-despachar");
+  document.querySelectorAll(".btn-despachar").forEach(btn => {
+    btn.addEventListener("click", () => {
+      ordenADespachar = btn.dataset.id;
+      document.getElementById("desp-fecha").value = "";
+      dlgDesp.showModal();
+    });
+  });
+  document.getElementById("btn-cerrar-desp").addEventListener("click", () => dlgDesp.close());
+  document.getElementById("form-despachar").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("btn-confirmar-desp");
+    try {
+      await window.MundoTex.apiFetch(`/api/ordenes/${ordenADespachar}/despachar`, {
+        method: "POST",
+        body: JSON.stringify({ fecha_estimada_llegada: document.getElementById("desp-fecha").value || null }),
+      }, btn);
+      window.location.reload();
+    } catch (err) {
+      dlgDesp.close();
+      window.MundoTex.showAlert(err.message, "error");
+    }
+  });
+
+  // Cancelar orden pendiente
+  document.querySelectorAll(".btn-cancelar-orden").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      if (!confirm(`¿Seguro que deseas cancelar la Orden #${btn.dataset.id}?`)) return;
+      try {
+        await window.MundoTex.apiFetch(`/api/ordenes/${btn.dataset.id}/cancelar`, {
+          method: "POST",
+          body: JSON.stringify({}),
+        }, btn);
+        window.location.reload();
+      } catch (err) {
+        window.MundoTex.showAlert(err.message, "error");
+      }
+    });
+  });
+
+  // Recibir orden en Viña del Mar
+  document.querySelectorAll(".btn-recibir").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const oid = btn.dataset.id;
+      if (!confirm(`¿Confirmar recepción de la Orden #${oid} y sumar estas cantidades al inventario?`)) return;
+      const cantidades = {};
+      document.querySelectorAll(`.inp-rec-${oid}`).forEach(inp => {
+        cantidades[inp.dataset.pid] = inp.value;
+      });
+      try {
+        await window.MundoTex.apiFetch(`/api/ordenes/${oid}/recibir`, {
+          method: "POST",
+          body: JSON.stringify({ cantidades_recibidas: cantidades }),
+        }, btn);
+        window.location.reload();
+      } catch (err) {
+        window.MundoTex.showAlert(err.message, "error");
+      }
+    });
+  });
+})();
+</script>
+{% endblock %}

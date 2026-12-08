@@ -1,0 +1,262 @@
+{% extends "base.html" %}
+{% block title %}Registrar Venta — MundoTex{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title">Registro Rápido de Ventas</h1>
+</div>
+
+<section class="card">
+  <h2 class="card-title">Meta diaria de ventas</h2>
+  <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; align-items:baseline;">
+    <div>
+      <strong id="meta-total" style="font-size:1.35rem;">{{ diario.total_fmt }}</strong>
+      <span class="muted">de <span id="meta-objetivo">{{ diario.meta_fmt }}</span></span>
+    </div>
+    <div id="meta-estado-texto" class="badge {% if diario.meta_superada %}verde{% else %}info{% endif %}">
+      {% if diario.meta_superada %}
+        ✓ Meta superada (+{{ diario.excedente_fmt }})
+      {% else %}
+        {{ diario.pct_meta|string|replace('.', ',') }}% · Faltan {{ diario.restante_fmt }}
+      {% endif %}
+    </div>
+  </div>
+  <div class="progress-track" aria-hidden="true">
+    <div class="progress-fill {% if diario.meta_superada %}verde{% else %}meta{% endif %}"
+         id="meta-barra" style="width: {{ diario.pct_meta_barra }}%"></div>
+  </div>
+</section>
+
+<section class="card">
+  <h2 class="card-title">Nueva venta (1 producto por venta)</h2>
+  <form id="form-venta" class="form-grid">
+    <div class="field">
+      <label for="venta-buscar">1. Buscar y seleccionar producto</label>
+      <input type="search" id="venta-buscar" class="input" placeholder="Escribe para filtrar productos..." style="margin-bottom:6px;">
+      <select id="venta-producto" class="select" required>
+        <option value="">-- Elige un producto --</option>
+        {% for p in productos %}
+        <option value="{{ p.id }}"
+                data-nombre="{{ p.nombre|lower }}"
+                data-unidad="{{ p.unidad }}"
+                data-stock="{{ p.stock_fmt }}"
+                data-precio="{{ p.precio_referencial_clp or '' }}">
+          {{ p.nombre }} — Disponible: {{ p.stock_fmt }}
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="form-grid two-col">
+      <div class="field">
+        <label for="venta-cantidad">2. Cantidad (<span id="venta-unidad">m / paq / pl</span>)</label>
+        <input type="text" inputmode="decimal" id="venta-cantidad" class="input" placeholder="Ej. 3,5" required>
+        <div class="muted" id="venta-stock-hint">Selecciona un producto para ver el stock.</div>
+      </div>
+
+      <div class="field">
+        <label for="venta-monto">3. Monto total en CLP ($)</label>
+        <input type="number" id="venta-monto" class="input" min="1" step="1" placeholder="Ej. 15000" required>
+      </div>
+    </div>
+
+    <div>
+      <button type="submit" class="btn btn-primary" id="btn-confirmar-venta" style="width:100%;">
+        4. Confirmar venta
+      </button>
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <h2 class="card-title">Historial de ventas del día</h2>
+  <div id="ventas-hoy-wrap">
+    {% if diario.ventas %}
+    <div class="table-wrap">
+      <table class="simple-table">
+        <thead>
+          <tr>
+            <th>Hora</th>
+            <th>Producto</th>
+            <th>Cantidad</th>
+            <th>Monto</th>
+            <th>Estado</th>
+            <th>Acción</th>
+          </tr>
+        </thead>
+        <tbody id="ventas-tbody">
+          {% for v in diario.ventas %}
+          <tr>
+            <td>{{ v.hora_fmt }}</td>
+            <td>{{ v.producto_nombre }}</td>
+            <td>{{ v.cantidad_fmt }}</td>
+            <td>{{ v.monto_fmt }}</td>
+            <td>
+              <span class="badge {% if v.estado == 'activa' %}verde{% else %}neutral{% endif %}">
+                {{ v.estado_label }}
+              </span>
+            </td>
+            <td>
+              {% if v.estado == 'activa' %}
+              <button type="button" class="btn btn-danger btn-anular-venta" data-id="{{ v.id }}">Anular</button>
+              {% else %}
+              <span class="muted">—</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted" id="ventas-vacio">Aún no se han registrado ventas hoy.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const selectProd = document.getElementById("venta-producto");
+  const buscarInp = document.getElementById("venta-buscar");
+  const cantInp = document.getElementById("venta-cantidad");
+  const montoInp = document.getElementById("venta-monto");
+  const unidadSpan = document.getElementById("venta-unidad");
+  const stockHint = document.getElementById("venta-stock-hint");
+  const allOptions = Array.from(selectProd.options).slice(1);
+
+  buscarInp.addEventListener("input", () => {
+    const q = (buscarInp.value || "").trim().toLowerCase();
+    allOptions.forEach(opt => {
+      opt.hidden = q && !opt.dataset.nombre.includes(q);
+    });
+    const firstVisible = allOptions.find(o => !o.hidden);
+    if (q && firstVisible) {
+      selectProd.value = firstVisible.value;
+      updateSelectedProduct();
+    }
+  });
+
+  function updateSelectedProduct() {
+    const opt = selectProd.options[selectProd.selectedIndex];
+    if (!opt || !opt.value) {
+      unidadSpan.textContent = "m / paq / pl";
+      stockHint.textContent = "Selecciona un producto para ver el stock.";
+      return;
+    }
+    const u = opt.dataset.unidad;
+    unidadSpan.textContent = u;
+    stockHint.textContent = `Stock disponible: ${opt.dataset.stock}`;
+    cantInp.placeholder = u === "m" ? "Ej. 3,5 (paso 0,1)" : "Número entero (ej. 2)";
+    if (opt.dataset.precio && !montoInp.value) {
+      montoInp.value = opt.dataset.precio;
+    }
+  }
+
+  selectProd.addEventListener("change", updateSelectedProduct);
+
+  function renderDaily(diario) {
+    document.getElementById("meta-total").textContent = diario.total_fmt;
+    document.getElementById("meta-objetivo").textContent = diario.meta_fmt;
+    const estadoEl = document.getElementById("meta-estado-texto");
+    const barraEl = document.getElementById("meta-barra");
+    barraEl.style.width = `${diario.pct_meta_barra}%`;
+    if (diario.meta_superada) {
+      estadoEl.className = "badge verde";
+      estadoEl.textContent = `✓ Meta superada (+${diario.excedente_fmt})`;
+      barraEl.className = "progress-fill verde";
+    } else {
+      estadoEl.className = "badge info";
+      const pctStr = String(diario.pct_meta).replace(".", ",");
+      estadoEl.textContent = `${pctStr}% · Faltan ${diario.restante_fmt}`;
+      barraEl.className = "progress-fill meta";
+    }
+
+    const wrap = document.getElementById("ventas-hoy-wrap");
+    if (!diario.ventas.length) {
+      wrap.innerHTML = '<p class="muted" id="ventas-vacio">Aún no se han registrado ventas hoy.</p>';
+      return;
+    }
+    const rows = diario.ventas.map(v => `
+      <tr>
+        <td>${v.hora_fmt}</td>
+        <td>${v.producto_nombre}</td>
+        <td>${v.cantidad_fmt}</td>
+        <td>${v.monto_fmt}</td>
+        <td><span class="badge ${v.estado === "activa" ? "verde" : "neutral"}">${v.estado_label}</span></td>
+        <td>${v.estado === "activa" ? `<button type="button" class="btn btn-danger btn-anular-venta" data-id="${v.id}">Anular</button>` : '<span class="muted">—</span>'}</td>
+      </tr>
+    `).join("");
+    wrap.innerHTML = `
+      <div class="table-wrap">
+        <table class="simple-table">
+          <thead>
+            <tr><th>Hora</th><th>Producto</th><th>Cantidad</th><th>Monto</th><th>Estado</th><th>Acción</th></tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>`;
+    bindAnularButtons();
+  }
+
+  function bindAnularButtons() {
+    document.querySelectorAll(".btn-anular-venta").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        if (!confirm("¿Seguro que deseas anular esta venta? El stock se devolverá al inventario.")) return;
+        try {
+          const data = await window.MundoTex.apiFetch(`/api/ventas/${btn.dataset.id}/anular`, {
+            method: "POST",
+            body: JSON.stringify({ motivo: "Anulación desde caja" }),
+          }, btn);
+          updateProductOptionStock(data.producto);
+          renderDaily(data.diario);
+          window.MundoTex.showAlert(`Venta anulada. Se devolvieron ${data.stock_devuelto_fmt} a ${data.producto.nombre}.`, "success");
+        } catch (err) {
+          window.MundoTex.showAlert(err.message, "error");
+        }
+      });
+    });
+  }
+
+  function updateProductOptionStock(prod) {
+    const opt = Array.from(selectProd.options).find(o => Number(o.value) === prod.id);
+    if (opt) {
+      opt.dataset.stock = prod.stock_fmt;
+      opt.textContent = `${prod.nombre} — Disponible: ${prod.stock_fmt}`;
+      if (Number(selectProd.value) === prod.id) {
+        stockHint.textContent = `Stock disponible: ${prod.stock_fmt}`;
+      }
+    }
+  }
+
+  document.getElementById("form-venta").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("btn-confirmar-venta");
+    try {
+      const data = await window.MundoTex.apiFetch("/api/ventas", {
+        method: "POST",
+        body: JSON.stringify({
+          producto_id: selectProd.value,
+          cantidad: cantInp.value,
+          monto_clp: montoInp.value,
+        }),
+      }, btn);
+      updateProductOptionStock(data.producto);
+      renderDaily(data.diario);
+      cantInp.value = "";
+      montoInp.value = "";
+      if (data.alerta_reposicion) {
+        window.MundoTex.showAlert(`Venta registrada. ⚠ ${data.alerta_reposicion}`, "warning");
+      } else {
+        window.MundoTex.showAlert(`Venta registrada: ${data.cantidad_fmt} de ${data.producto.nombre} (${data.monto_fmt}).`, "success");
+      }
+    } catch (err) {
+      window.MundoTex.showAlert(err.message, "error");
+    }
+  });
+
+  bindAnularButtons();
+})();
+</script>
+{% endblock %}

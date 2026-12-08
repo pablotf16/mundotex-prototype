@@ -1,0 +1,377 @@
+{% extends "base.html" %}
+{% block title %}Inventario — MundoTex{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title">Panel de Inventario</h1>
+  {% if current_user.rol == 'admin' %}
+  <div class="actions-row">
+    <button type="button" class="btn btn-primary" id="btn-nuevo-producto">+ Nuevo producto</button>
+    <button type="button" class="btn" id="btn-config-general">Configuración</button>
+  </div>
+  {% endif %}
+</div>
+
+<section class="summary-grid" aria-label="Resumen de estado de stock">
+  <div class="summary-box verde">
+    <span class="summary-num" id="sum-verde">{{ resumen.verde }}</span>
+    <span class="summary-label">● OK (&gt; 50%)</span>
+  </div>
+  <div class="summary-box amarillo">
+    <span class="summary-num" id="sum-amarillo">{{ resumen.amarillo }}</span>
+    <span class="summary-label">▲ Reponer (21–50%)</span>
+  </div>
+  <div class="summary-box rojo">
+    <span class="summary-num" id="sum-rojo">{{ resumen.rojo }}</span>
+    <span class="summary-label">■ Crítico (≤ 20%)</span>
+  </div>
+</section>
+
+<section class="card">
+  <div class="filters-bar">
+    <div class="search-wrap">
+      <input type="search" id="inv-search" class="input" value="{{ initial_q or '' }}" placeholder="Buscar producto por nombre..." aria-label="Buscar producto">
+    </div>
+    <div class="cat-pills" role="group" aria-label="Filtrar por categoría">
+      <button type="button" class="btn btn-pill active" data-cat="Todas">Todas</button>
+      {% for cat in categorias %}
+      <button type="button" class="btn btn-pill" data-cat="{{ cat }}">{{ cat }}</button>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="product-list" id="inv-list">
+    {% for p in productos %}
+    <article class="product-card" data-id="{{ p.id }}" data-nombre="{{ p.nombre|lower }}" data-cat="{{ p.categoria }}">
+      <div class="product-head">
+        <div>
+          <h2 class="product-name">{{ p.nombre }}</h2>
+          <div class="muted">{{ p.categoria }} · Unidad: {{ p.unidad }}</div>
+        </div>
+        <span class="badge {{ p.estado }}">{{ p.icono }} {{ p.etiqueta }} ({{ p.pct_fmt }})</span>
+      </div>
+
+      <div>
+        <strong>Stock actual:</strong> {{ p.stock_fmt }} <span class="muted">/ Máx. {{ p.capacidad_fmt }}</span>
+        <div class="progress-track" aria-hidden="true">
+          <div class="progress-fill {{ p.estado }}" style="width: {{ [p.pct_disponible, 100]|min }}%"></div>
+        </div>
+      </div>
+
+      <div class="muted">
+        Cobertura estimada: <strong>{{ p.dias_cobertura_fmt }}</strong>
+        {% if p.reposicion_en_curso %}
+        · <span class="badge info">Reposición en curso</span>
+        {% endif %}
+      </div>
+      {% if p.alerta_cobertura %}
+      <div class="warn-text">⚠ Riesgo de quiebre antes de que llegue la reposición</div>
+      {% endif %}
+
+      <div class="actions-row">
+        {% if current_user.rol in ('vendedor', 'admin') %}
+        <button type="button" class="btn btn-ajuste" data-id="{{ p.id }}">Conteo físico</button>
+        {% endif %}
+        {% if current_user.rol == 'admin' %}
+        <button type="button" class="btn btn-config-prod" data-id="{{ p.id }}">Editar</button>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+<!-- Modal: Ajuste por conteo físico -->
+<dialog id="dlg-ajuste">
+  <form id="form-ajuste">
+    <h2 class="card-title">Ajuste por conteo físico</h2>
+    <p id="ajuste-prod-info" class="muted"></p>
+    <div class="field">
+      <label for="ajuste-cantidad">Cantidad contada en tienda (<span id="ajuste-unidad"></span>)</label>
+      <input type="text" inputmode="decimal" id="ajuste-cantidad" class="input" required>
+    </div>
+    <p id="ajuste-diff" class="muted" style="margin-top:8px;"></p>
+    <div class="field" style="margin-top:8px;">
+      <label for="ajuste-nota">Nota (opcional)</label>
+      <input type="text" id="ajuste-nota" class="input" placeholder="Ej. Conteo semanal">
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close="dlg-ajuste">Cancelar</button>
+      <button type="submit" class="btn btn-primary" id="btn-guardar-ajuste">Confirmar ajuste</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Modal: Configurar producto -->
+<dialog id="dlg-prod-config">
+  <form id="form-prod-config">
+    <h2 class="card-title" id="prod-cfg-title">Configurar producto</h2>
+    <div class="form-grid">
+      <div class="field">
+        <label for="cfg-cap">Capacidad máxima (<span id="cfg-unidad-1"></span>)</label>
+        <input type="text" inputmode="decimal" id="cfg-cap" class="input" required>
+      </div>
+      <div class="field">
+        <label for="cfg-demanda">Demanda mensual ref. (<span id="cfg-unidad-2"></span>)</label>
+        <input type="text" inputmode="decimal" id="cfg-demanda" class="input" required>
+      </div>
+      <div class="field">
+        <label for="cfg-umbral-rep">Umbral reposición (%)</label>
+        <input type="number" id="cfg-umbral-rep" class="input" min="1" max="100" required>
+      </div>
+      <div class="field">
+        <label for="cfg-umbral-crit">Umbral crítico (%)</label>
+        <input type="number" id="cfg-umbral-crit" class="input" min="0" max="99" required>
+      </div>
+      <div class="field">
+        <label for="cfg-precio">Precio referencial CLP (opcional)</label>
+        <input type="number" id="cfg-precio" class="input" min="1" placeholder="Sin definir">
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close="dlg-prod-config">Cancelar</button>
+      <button type="submit" class="btn btn-primary" id="btn-guardar-prod-cfg">Guardar cambios</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Modal: Nuevo producto -->
+<dialog id="dlg-nuevo-prod">
+  <form id="form-nuevo-prod">
+    <h2 class="card-title">Crear nuevo producto</h2>
+    <div class="form-grid">
+      <div class="field">
+        <label for="np-nombre">Nombre</label>
+        <input type="text" id="np-nombre" class="input" required>
+      </div>
+      <div class="field">
+        <label for="np-cat">Categoría</label>
+        <select id="np-cat" class="select" required>
+          {% for cat in categorias %}
+          <option value="{{ cat }}">{{ cat }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="np-unidad">Unidad</label>
+        <select id="np-unidad" class="select" required>
+          <option value="m">Metros (m)</option>
+          <option value="paq">Paquetes (paq)</option>
+          <option value="pl">Planchas (pl)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="np-stock">Stock inicial</label>
+        <input type="text" inputmode="decimal" id="np-stock" class="input" value="0" required>
+      </div>
+      <div class="field">
+        <label for="np-cap">Capacidad máxima</label>
+        <input type="text" inputmode="decimal" id="np-cap" class="input" required>
+      </div>
+      <div class="field">
+        <label for="np-demanda">Demanda mensual referencial</label>
+        <input type="text" inputmode="decimal" id="np-demanda" class="input" value="0" required>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close="dlg-nuevo-prod">Cancelar</button>
+      <button type="submit" class="btn btn-primary" id="btn-crear-prod">Crear producto</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Modal: Configuración general -->
+<dialog id="dlg-config-general">
+  <form id="form-config-general">
+    <h2 class="card-title">Configuración general</h2>
+    <div class="form-grid">
+      <div class="field">
+        <label for="cg-meta">Meta diaria de ventas (CLP)</label>
+        <input type="number" id="cg-meta" class="input" min="1" value="{{ config.meta_diaria_clp }}" required>
+      </div>
+      <div class="field">
+        <label for="cg-plazo">Plazo de reposición por defecto (días)</label>
+        <input type="number" id="cg-plazo" class="input" min="1" max="120" value="{{ config.plazo_reposicion_dias }}" required>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-close="dlg-config-general">Cancelar</button>
+      <button type="submit" class="btn btn-primary" id="btn-guardar-cg">Guardar</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const productosData = {{ productos|tojson }};
+  const byId = new Map(productosData.map(p => [p.id, p]));
+  let activeCat = "Todas";
+  let currentEditId = null;
+
+  const searchInput = document.getElementById("inv-search");
+  const cards = () => Array.from(document.querySelectorAll("#inv-list .product-card"));
+
+  function filterList() {
+    const q = (searchInput.value || "").trim().toLowerCase();
+    cards().forEach(card => {
+      const matchCat = activeCat === "Todas" || card.dataset.cat === activeCat;
+      const matchQ = !q || card.dataset.nombre.includes(q);
+      card.classList.toggle("hidden", !(matchCat && matchQ));
+    });
+  }
+
+  searchInput.addEventListener("input", filterList);
+  filterList();
+  document.querySelectorAll(".cat-pills .btn-pill").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".cat-pills .btn-pill").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeCat = btn.dataset.cat;
+      filterList();
+    });
+  });
+
+  document.querySelectorAll("[data-close]").forEach(btn => {
+    btn.addEventListener("click", () => document.getElementById(btn.dataset.close).close());
+  });
+
+  // Ajuste por conteo físico
+  const dlgAjuste = document.getElementById("dlg-ajuste");
+  const inpAjusteCant = document.getElementById("ajuste-cantidad");
+  const lblAjusteDiff = document.getElementById("ajuste-diff");
+
+  document.querySelectorAll(".btn-ajuste").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const p = byId.get(Number(btn.dataset.id));
+      currentEditId = p.id;
+      document.getElementById("ajuste-prod-info").textContent = `${p.nombre} — Stock en sistema: ${p.stock_fmt}`;
+      document.getElementById("ajuste-unidad").textContent = p.unidad;
+      inpAjusteCant.value = p.stock_num_fmt;
+      document.getElementById("ajuste-nota").value = "";
+      lblAjusteDiff.textContent = "Diferencia: 0";
+      dlgAjuste.showModal();
+    });
+  });
+
+  inpAjusteCant.addEventListener("input", () => {
+    const p = byId.get(currentEditId);
+    if (!p) return;
+    const val = parseFloat((inpAjusteCant.value || "").replace(",", "."));
+    if (Number.isNaN(val)) {
+      lblAjusteDiff.textContent = "Ingresa un número válido.";
+      return;
+    }
+    const diff = (val - (p.stock_actual_x100 / 100));
+    const diffStr = diff.toFixed(2).replace(/\.?0+$/, "").replace(".", ",");
+    lblAjusteDiff.textContent = `Diferencia respecto al sistema: ${diff >= 0 ? "+" : ""}${diffStr} ${p.unidad}`;
+  });
+
+  document.getElementById("form-ajuste").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("btn-guardar-ajuste");
+    try {
+      await window.MundoTex.apiFetch(`/api/productos/${currentEditId}/ajuste`, {
+        method: "POST",
+        body: JSON.stringify({
+          cantidad_contada: inpAjusteCant.value,
+          nota: document.getElementById("ajuste-nota").value,
+        }),
+      }, btn);
+      window.location.reload();
+    } catch (err) {
+      dlgAjuste.close();
+      window.MundoTex.showAlert(err.message, "error");
+    }
+  });
+
+  // Editar producto
+  const dlgCfg = document.getElementById("dlg-prod-config");
+  document.querySelectorAll(".btn-config-prod").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const p = byId.get(Number(btn.dataset.id));
+      currentEditId = p.id;
+      document.getElementById("prod-cfg-title").textContent = `Configurar: ${p.nombre}`;
+      document.getElementById("cfg-unidad-1").textContent = p.unidad;
+      document.getElementById("cfg-unidad-2").textContent = p.unidad;
+      document.getElementById("cfg-cap").value = p.capacidad_num_fmt;
+      document.getElementById("cfg-demanda").value = p.demanda_num_fmt;
+      document.getElementById("cfg-umbral-rep").value = p.umbral_reposicion_pct;
+      document.getElementById("cfg-umbral-crit").value = p.umbral_critico_pct;
+      document.getElementById("cfg-precio").value = p.precio_referencial_clp || "";
+      dlgCfg.showModal();
+    });
+  });
+
+  document.getElementById("form-prod-config").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("btn-guardar-prod-cfg");
+    try {
+      await window.MundoTex.apiFetch(`/api/productos/${currentEditId}/config`, {
+        method: "PUT",
+        body: JSON.stringify({
+          capacidad_max: document.getElementById("cfg-cap").value,
+          demanda_mensual: document.getElementById("cfg-demanda").value,
+          umbral_reposicion_pct: document.getElementById("cfg-umbral-rep").value,
+          umbral_critico_pct: document.getElementById("cfg-umbral-crit").value,
+          precio_referencial_clp: document.getElementById("cfg-precio").value || null,
+        }),
+      }, btn);
+      window.location.reload();
+    } catch (err) {
+      dlgCfg.close();
+      window.MundoTex.showAlert(err.message, "error");
+    }
+  });
+
+  // Nuevo producto
+  const dlgNuevo = document.getElementById("dlg-nuevo-prod");
+  const btnNuevo = document.getElementById("btn-nuevo-producto");
+  if (btnNuevo) btnNuevo.addEventListener("click", () => dlgNuevo.showModal());
+  document.getElementById("form-nuevo-prod").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("btn-crear-prod");
+    try {
+      await window.MundoTex.apiFetch("/api/productos", {
+        method: "POST",
+        body: JSON.stringify({
+          nombre: document.getElementById("np-nombre").value,
+          categoria: document.getElementById("np-cat").value,
+          unidad: document.getElementById("np-unidad").value,
+          stock_inicial: document.getElementById("np-stock").value,
+          capacidad_max: document.getElementById("np-cap").value,
+          demanda_mensual: document.getElementById("np-demanda").value,
+        }),
+      }, btn);
+      window.location.reload();
+    } catch (err) {
+      dlgNuevo.close();
+      window.MundoTex.showAlert(err.message, "error");
+    }
+  });
+
+  // Config general
+  const dlgCG = document.getElementById("dlg-config-general");
+  const btnCG = document.getElementById("btn-config-general");
+  if (btnCG) btnCG.addEventListener("click", () => dlgCG.showModal());
+  document.getElementById("form-config-general").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("btn-guardar-cg");
+    try {
+      await window.MundoTex.apiFetch("/api/configuracion", {
+        method: "PUT",
+        body: JSON.stringify({
+          meta_diaria_clp: document.getElementById("cg-meta").value,
+          plazo_reposicion_dias: document.getElementById("cg-plazo").value,
+        }),
+      }, btn);
+      window.location.reload();
+    } catch (err) {
+      dlgCG.close();
+      window.MundoTex.showAlert(err.message, "error");
+    }
+  });
+})();
+</script>
+{% endblock %}

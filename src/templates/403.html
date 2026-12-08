@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Acceso restringido — MundoTex{% endblock %}
+
+{% block content %}
+<section class="card" style="max-width: 520px; margin: 24px auto;">
+  <h1 class="page-title" style="margin-bottom: 8px;">Acceso restringido</h1>
+  <p class="muted">
+    Tu perfil actual (<strong>{{ current_user.rol_label }}</strong>) no tiene permisos para acceder a esta sección.
+  </p>
+  <div class="actions-row" style="margin-top: 14px;">
+    <a class="btn btn-primary" href="{{ url_for('web.home') }}">Volver al inicio</a>
+  </div>
+</section>
+{% endblock %}

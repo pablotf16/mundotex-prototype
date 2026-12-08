@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+{% block title %}Panel de Control — MundoTex{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Panel de Control</h1>
+    <p class="page-subtitle">Resumen general del inventario y ventas</p>
+  </div>
+  <span class="badge info">Sucursal Viña del Mar · Tiempo real</span>
+</div>
+
+<!-- 4 KPI Cards -->
+<section class="kpi-grid" aria-label="Indicadores principales">
+  <article class="kpi-card">
+    <div class="kpi-icon blue" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.5 12h11l2-8H6"/></svg>
+    </div>
+    <div>
+      <div class="kpi-label">Ventas de hoy</div>
+      <div class="kpi-value">{{ dashboard.diario.total_fmt }}</div>
+      <div class="kpi-sub {% if dashboard.diario.meta_superada %}ok{% endif %}">
+        {% if dashboard.diario.meta_superada %}
+          ✓ Meta diaria superada
+        {% else %}
+          {{ dashboard.diario.pct_meta|string|replace('.', ',') }}% de {{ dashboard.diario.meta_fmt }}
+        {% endif %}
+      </div>
+    </div>
+  </article>
+
+  <article class="kpi-card">
+    <div class="kpi-icon teal" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8l-9-5-9 5v8l9 5 9-5V8z"/><path d="M3 8l9 5 9-5M12 13v9"/></svg>
+    </div>
+    <div>
+      <div class="kpi-label">Productos en inventario</div>
+      <div class="kpi-value">{{ dashboard.total_productos }}</div>
+      <div class="kpi-sub">{{ dashboard.resumen.verde }} en estado OK</div>
+    </div>
+  </article>
+
+  <article class="kpi-card">
+    <div class="kpi-icon red" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+    </div>
+    <div>
+      <div class="kpi-label">Alertas de reposición</div>
+      <div class="kpi-value">{{ dashboard.alertas_count }}</div>
+      <div class="kpi-sub {% if dashboard.alertas_count > 0 %}danger{% endif %}">
+        Productos bajo umbral (≤ 50%)
+      </div>
+    </div>
+  </article>
+
+  <article class="kpi-card">
+    <div class="kpi-icon indigo" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 15l4-4 4 3 5-6"/></svg>
+    </div>
+    <div>
+      <div class="kpi-label">Ventas del mes</div>
+      <div class="kpi-value">{{ dashboard.ventas_mes_fmt }}</div>
+      <div class="kpi-sub">{{ dashboard.ordenes_activas_count }} órdenes activas</div>
+    </div>
+  </article>
+</section>
+
+<!-- 3-Column Bento Row: Donut + Evolución + Accesos Rápidos -->
+<section class="bento-grid-3">
+  <article class="card" style="margin-bottom:0;">
+    <h2 class="card-title">{{ dashboard.donut_title }}</h2>
+    <div class="donut-wrap">
+      <svg width="136" height="136" viewBox="0 0 136 136" role="img" aria-label="{{ dashboard.donut_title }}">
+        <circle cx="68" cy="68" r="54" fill="none" stroke="#e2e8f0" stroke-width="18"></circle>
+        <g transform="rotate(-90 68 68)">
+          {% for seg in dashboard.donut_segments %}
+          <circle cx="68" cy="68" r="54" fill="none"
+                  stroke="{{ seg.color }}" stroke-width="18"
+                  stroke-dasharray="{{ seg.dash }}"
+                  stroke-dashoffset="{{ seg.offset }}"></circle>
+          {% endfor %}
+        </g>
+        <text x="68" y="73" text-anchor="middle" font-size="13" font-weight="800" fill="#0f172a">
+          {{ dashboard.donut_center }}
+        </text>
+      </svg>
+
+      <ul class="donut-legend">
+        {% for seg in dashboard.donut_segments %}
+        <li>
+          <span><span class="legend-dot" style="background:{{ seg.color }}"></span>{{ seg.label }}</span>
+          <strong>{{ seg.pct }}%</strong>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+  </article>
+
+  <article class="card" style="margin-bottom:0;">
+    <h2 class="card-title">Evolución de ventas (7 días)</h2>
+    <svg viewBox="0 0 360 140" style="width:100%; height:auto; display:block;" role="img" aria-label="Evolución de ventas de los últimos 7 días">
+      <defs>
+        <linearGradient id="areaFill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#2563eb" stop-opacity="0.28"/>
+          <stop offset="100%" stop-color="#2563eb" stop-opacity="0.02"/>
+        </linearGradient>
+      </defs>
+      {% for tick in dashboard.evolucion.y_ticks %}
+      <line x1="44" y1="{{ tick.y }}" x2="346" y2="{{ tick.y }}" stroke="#e2e8f0" stroke-width="1"/>
+      <text x="40" y="{{ tick.y + 3 }}" text-anchor="end" font-size="9" fill="#64748b">{{ tick.label }}</text>
+      {% endfor %}
+
+      {% if dashboard.evolucion.area %}
+      <polygon points="{{ dashboard.evolucion.area }}" fill="url(#areaFill)"/>
+      <polyline points="{{ dashboard.evolucion.polyline }}" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+      {% endif %}
+
+      {% for pt in dashboard.evolucion.coords %}
+      <circle cx="{{ pt.x }}" cy="{{ pt.y }}" r="3.5" fill="#2563eb" stroke="#ffffff" stroke-width="1.5">
+        <title>{{ pt.label }}: {{ pt.valor_fmt }}</title>
+      </circle>
+      <text x="{{ pt.x }}" y="132" text-anchor="middle" font-size="9" fill="#64748b">{{ pt.label }}</text>
+      {% endfor %}
+    </svg>
+  </article>
+
+  <article class="card" style="margin-bottom:0;">
+    <h2 class="card-title">Accesos rápidos</h2>
+    <div class="quick-links">
+      {% if current_user.rol in ('vendedor', 'admin') %}
+      <a href="{{ url_for('web.vender_page') }}" class="quick-link">
+        <span>Registrar venta</span><span>›</span>
+      </a>
+      {% endif %}
+      <a href="{{ url_for('web.reposicion_page') }}" class="quick-link">
+        <span>Gestionar reposición</span><span>›</span>
+      </a>
+      <a href="{{ url_for('web.inventario_page') }}" class="quick-link">
+        <span>Ver inventario</span><span>›</span>
+      </a>
+      {% if current_user.rol == 'admin' %}
+      <a href="{{ url_for('web.respaldo_page') }}" class="quick-link">
+        <span>Respaldos y CSV</span><span>›</span>
+      </a>
+      {% endif %}
+    </div>
+  </article>
+</section>
+
+<!-- Bottom Row: Alerts Table + Smart Stock Card -->
+<section class="bento-grid-2">
+  <article class="card" style="margin-bottom:0;">
+    <div class="page-header" style="margin-bottom:10px;">
+      <h2 class="card-title" style="margin:0;">Alertas de reposición</h2>
+      <a href="{{ url_for('web.reposicion_page') }}" class="btn" style="min-height:36px; padding:4px 10px; font-size:0.85rem;">Ver todas</a>
+    </div>
+
+    {% if dashboard.alertas_productos %}
+    <div class="table-wrap">
+      <table class="simple-table">
+        <thead>
+          <tr>
+            <th>Producto</th>
+            <th>Categoría</th>
+            <th>Stock actual</th>
+            <th>Umbral (50%)</th>
+            <th>Acción</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in dashboard.alertas_productos %}
+          <tr>
+            <td>
+              <span class="badge {{ p.estado }}" style="margin-right:4px;">{{ p.icono }} {{ p.etiqueta }}</span>
+              <strong>{{ p.nombre }}</strong>
+            </td>
+            <td><span class="badge neutral">{{ p.categoria }}</span></td>
+            <td><strong>{{ p.stock_fmt }}</strong></td>
+            <td>{{ p.umbral_qty_fmt }}</td>
+            <td>
+              {% if p.reposicion_en_curso %}
+              <span class="badge info">Reposición en curso</span>
+              {% else %}
+              <a href="{{ url_for('web.reposicion_page') }}" class="btn btn-primary" style="min-height:36px; padding:4px 12px; font-size:0.85rem;">
+                Reponer
+              </a>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted">Todo el inventario está sobre el umbral de reposición.</p>
+    {% endif %}
+  </article>
+
+  <aside class="promo-card">
+    <div>
+      <span class="badge info" style="margin-bottom:10px;">Bodega Santiago · Plazo 10 días</span>
+      <h3>Control de stock inteligente</h3>
+      <p>Evita quiebres de stock y mantén tu inventario al día con alertas automáticas al 50%.</p>
+    </div>
+    <div>
+      <div style="font-size:0.85rem; color:#94a3b8; margin-bottom:8px;">
+        Órdenes activas en curso: <strong style="color:#ffffff;">{{ dashboard.ordenes_activas_count }}</strong>
+      </div>
+      <a href="{{ url_for('web.reposicion_page') }}" class="btn btn-primary" style="width:100%;">
+        Ir a Reposición
+      </a>
+    </div>
+  </aside>
+</section>
+{% endblock %}
